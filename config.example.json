@@ -1,0 +1,16 @@
+{
+  "business_name": "Apex Dental & Wellness",
+  "booking_url": "https://cal.com/your-business/15min",
+  "google_review_url": "https://g.page/r/your-place-id/review",
+  "services": {
+    "consultation": "$49 (waived with treatment)",
+    "whitening": "$199",
+    "checkup": "$89"
+  },
+  "hours": "Mon-Sat 9:00 AM - 7:00 PM",
+  "llm": {
+    "enabled": false,
+    "api_base": "https://api.openai.com/v1",
+    "model": "gpt-4o-mini"
+  }
+}
