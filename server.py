@@ -1,8 +1,10 @@
 from __future__ import annotations
 
+import base64
 import csv
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import hmac
 import io
 import json
 import os
@@ -392,6 +394,32 @@ class LeadEngineHandler(BaseHTTPRequestHandler):
     def log_message(self, format: str, *args: Any) -> None:  # noqa: A002
         return
 
+    def _is_authorized(self) -> bool:
+        expected = os.environ.get("ADMIN_PASSWORD", "")
+        if not expected:
+            return True
+        auth_header = self.headers.get("Authorization", "")
+        if not auth_header.startswith("Basic "):
+            return False
+        try:
+            decoded = base64.b64decode(auth_header[6:].strip()).decode("utf-8")
+            _, password = decoded.split(":", 1)
+        except Exception:
+            return False
+        return hmac.compare_digest(password, expected)
+
+    def _require_admin(self) -> bool:
+        if self._is_authorized():
+            return True
+        body = json.dumps({"error": "Authentication required"}).encode("utf-8")
+        self.send_response(401)
+        self.send_header("WWW-Authenticate", 'Basic realm="AI Receptionist CRM"')
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+        return False
+
     def do_OPTIONS(self) -> None:  # noqa: N802
         self.send_response(204)
         self.send_header("Access-Control-Allow-Origin", "*")
@@ -400,14 +428,16 @@ class LeadEngineHandler(BaseHTTPRequestHandler):
         self.end_headers()
 
     def do_GET(self) -> None:  # noqa: N802
-        if self.path == "/":
-            self._send_bytes(200, DASHBOARD_HTML.encode("utf-8"), "text/html; charset=utf-8")
-            return
         if self.path == "/widget.js":
             self._send_bytes(200, WIDGET_JS.encode("utf-8"), "application/javascript; charset=utf-8")
             return
         if self.path == "/health":
             self._send_json(200, {"status": "ok"})
+            return
+        if not self._require_admin():
+            return
+        if self.path == "/":
+            self._send_bytes(200, DASHBOARD_HTML.encode("utf-8"), "text/html; charset=utf-8")
             return
         if self.path == "/config":
             self._send_json(200, load_config())
@@ -429,24 +459,6 @@ class LeadEngineHandler(BaseHTTPRequestHandler):
             return
 
         cfg = load_config()
-        if self.path == "/config":
-            for key in ("business_name", "booking_url", "google_review_url", "hours", "services"):
-                if key in body and body[key] is not None:
-                    cfg[key] = body[key]
-            save_config(cfg)
-            self._send_json(200, cfg)
-            return
-
-        if self.path == "/leads/status":
-            lead_id = str(body.get("id", "")).strip()
-            new_status = str(body.get("status", "")).strip()
-            updated = update_lead_status(lead_id, new_status)
-            if not updated:
-                self._send_json(404, {"error": "Lead not found"})
-                return
-            self._send_json(200, updated)
-            return
-
         if self.path == "/webhook/lead":
             message = str(body.get("message", "")).strip()
             if not message:
@@ -467,6 +479,27 @@ class LeadEngineHandler(BaseHTTPRequestHandler):
             }
             save_lead(record)
             self._send_json(200, {"status": "replied", **record})
+            return
+
+        if not self._require_admin():
+            return
+
+        if self.path == "/config":
+            for key in ("business_name", "booking_url", "google_review_url", "hours", "services"):
+                if key in body and body[key] is not None:
+                    cfg[key] = body[key]
+            save_config(cfg)
+            self._send_json(200, cfg)
+            return
+
+        if self.path == "/leads/status":
+            lead_id = str(body.get("id", "")).strip()
+            new_status = str(body.get("status", "")).strip()
+            updated = update_lead_status(lead_id, new_status)
+            if not updated:
+                self._send_json(404, {"error": "Lead not found"})
+                return
+            self._send_json(200, updated)
             return
 
         if self.path == "/webhook/review":

@@ -1,0 +1,12 @@
+services:
+  - type: web
+    name: ai-receptionist-crm
+    runtime: python
+    plan: free
+    buildCommand: ""
+    startCommand: python3 server.py
+    envVars:
+      - key: ADMIN_PASSWORD
+        generateValue: true
+      - key: PORT
+        value: 8080
